@@ -14,7 +14,19 @@ const Dataset = () => {
 
   const handleFileChange = (e) => {
     const selectedFiles = Array.from(e.target.files);
-    const validFiles = selectedFiles.filter(file => file.type === 'text/csv');
+    console.log('Selected files:', selectedFiles);
+    console.log('File types:', selectedFiles.map(f => f.type));
+    
+    const validFiles = selectedFiles.filter(file => {
+      // Check file extension if MIME type is not reliable
+      const fileName = file.name.toLowerCase();
+      const isValidExtension = fileName.endsWith('.csv');
+      const isValidMime = file.type === 'text/csv' || file.type === 'application/csv';
+      console.log(`File ${file.name}: extension=${isValidExtension}, mime=${isValidMime}, type=${file.type}`);
+      return isValidExtension || isValidMime;
+    });
+    
+    console.log('Valid files:', validFiles);
     
     if (validFiles.length > 0) {
       setFiles(validFiles);
@@ -39,8 +51,17 @@ const Dataset = () => {
     try {
       const result = await uploadDataset(files);
       setUploadResult(result);
+      // Clear files after successful upload
+      setFiles([]);
+      // Reset file input
+      const fileInput = document.getElementById('file-upload');
+      if (fileInput) {
+        fileInput.value = '';
+      }
     } catch (err) {
-      setError(err.response?.data?.detail || 'Upload failed');
+      console.error('Upload error:', err);
+      setError(err.response?.data?.detail || err.message || 'Upload failed');
+      // Don't clear files on error so user can retry
     } finally {
       setUploading(false);
     }
@@ -94,7 +115,7 @@ const Dataset = () => {
           <input
             type="file"
             id="file-upload"
-            accept=".csv"
+            accept=".csv,text/csv,application/csv"
             multiple
             onChange={handleFileChange}
             className="hidden"

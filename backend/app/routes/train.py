@@ -106,6 +106,12 @@ async def upload_dataset(
     """Upload multiple CSV datasets for training (supports multiple batches)."""
     base_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     
+    # Check if files were uploaded
+    if not files or len(files) == 0:
+        raise HTTPException(status_code=400, detail="No files uploaded")
+    
+    print(f"Received {len(files)} files for upload")
+    
     try:
         # Process all uploaded files
         all_dataframes = []
@@ -113,6 +119,7 @@ async def upload_dataset(
         errors = []
         
         for file in files:
+            print(f"Processing file: {file.filename}")
             try:
                 # Read uploaded file
                 contents = await file.read()
@@ -205,7 +212,11 @@ async def upload_dataset(
                 
             except Exception as e:
                 errors.append(f"{file.filename}: {str(e)}")
+                print(f"Error processing {file.filename}: {str(e)}")
                 continue
+        
+        print(f"Successfully processed {len(all_dataframes)} files")
+        print(f"Errors encountered: {errors}")
         
         if not all_dataframes:
             raise HTTPException(
@@ -220,8 +231,10 @@ async def upload_dataset(
         data_processor = DataProcessor(base_dir)
         stats = data_processor.get_dataset_statistics(combined_df)
         
-        # Clear existing students
-        db.query(Student).delete()
+        # Clear existing students (only if we have new data to load)
+        if combined_df.shape[0] > 0:
+            db.query(Student).delete()
+            db.commit()  # Commit the deletion before adding new students
         
         # Load students into database with error handling
         students_loaded = 0

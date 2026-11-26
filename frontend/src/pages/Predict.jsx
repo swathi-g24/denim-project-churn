@@ -1,53 +1,81 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { AlertTriangle, CheckCircle, TrendingUp, Lightbulb, Search } from 'lucide-react';
+import { AlertTriangle, CheckCircle, TrendingUp, Lightbulb, Database } from 'lucide-react';
 import RiskBadge from '../components/RiskBadge';
-import { makePrediction, getStudent } from '../services/api';
+import { makePrediction, getStudent, getDashboardStats } from '../services/api';
 
 const Predict = () => {
   const navigate = useNavigate();
   const [formData, setFormData] = useState({
     student_id: '',
-    age: 20,
-    gender: 'Male',
-    gpa: 7.5,
-    attendance: 75.0,
-    assignment_completion: 70.0,
-    exam_performance: 70.0,
-    engagement_score: 3.0,
-    participation_score: 3.0,
-    behavioral_score: 3.0,
-    previous_academic_performance: 7.0,
-    course_satisfaction: 3.0,
-    failed_subjects: 0,
-    assignments_missed: 0,
-    lms_activity: 3.0
+    age: '',
+    gender: '',
+    gpa: '',
+    attendance: '',
+    assignment_completion: '',
+    exam_performance: '',
+    engagement_score: '',
+    participation_score: '',
+    behavioral_score: '',
+    previous_academic_performance: '',
+    course_satisfaction: '',
+    failed_subjects: '',
+    assignments_missed: '',
+    lms_activity: ''
   });
   const [loading, setLoading] = useState(false);
   const [searching, setSearching] = useState(false);
   const [result, setResult] = useState(null);
   const [error, setError] = useState('');
+  const [autoFilled, setAutoFilled] = useState(false);
+  const [hasDataset, setHasDataset] = useState(false);
+  const debounceTimer = useRef(null);
+
+  // Check if dataset exists on component mount
+  useEffect(() => {
+    checkDatasetExists();
+  }, []);
+
+  const checkDatasetExists = async () => {
+    try {
+      const stats = await getDashboardStats();
+      setHasDataset(stats.total_students > 0);
+    } catch (err) {
+      setHasDataset(false);
+    }
+  };
 
   const handleChange = (e) => {
     const { name, value, type } = e.target;
     setFormData(prev => ({
       ...prev,
-      [name]: type === 'number' ? parseFloat(value) || 0 : value
+      [name]: type === 'number' ? (value === '' ? '' : parseFloat(value)) : value
     }));
+    
+    // Auto-fill when student_id changes (with debounce)
+    if (name === 'student_id' && value.length > 0) {
+      if (debounceTimer.current) {
+        clearTimeout(debounceTimer.current);
+      }
+      debounceTimer.current = setTimeout(() => {
+        handleAutoFill(value);
+      }, 500); // 500ms debounce
+    } else if (name === 'student_id' && value.length === 0) {
+      setAutoFilled(false);
+      if (debounceTimer.current) {
+        clearTimeout(debounceTimer.current);
+      }
+    }
   };
 
-  const handleSearchStudent = async () => {
-    if (!formData.student_id) {
-      setError('Please enter a Student ID first');
-      return;
-    }
-
+  const handleAutoFill = async (studentId) => {
+    if (!studentId || studentId.length < 3) return; // Wait for at least 3 characters
+    
     setSearching(true);
-    setError('');
-
     try {
-      const student = await getStudent(formData.student_id);
-      setFormData({
+      const student = await getStudent(studentId);
+      setFormData(prev => ({
+        ...prev,
         student_id: student.student_id,
         age: student.age,
         gender: student.gender,
@@ -63,10 +91,12 @@ const Predict = () => {
         failed_subjects: student.failed_subjects,
         assignments_missed: student.assignments_missed,
         lms_activity: student.lms_activity
-      });
+      }));
+      setAutoFilled(true);
       setError('');
     } catch (err) {
-      setError('Student not found in database. Please check the Student ID or upload the dataset first.');
+      // Don't show error for auto-fill failures, user can still enter data manually
+      setAutoFilled(false);
     } finally {
       setSearching(false);
     }
@@ -108,6 +138,25 @@ const Predict = () => {
         <p className="text-gray-600 mt-1">Enter student data to predict churn risk with AI explanations</p>
       </div>
 
+      {/* Show warning if no dataset exists */}
+      {!hasDataset && (
+        <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4">
+          <div className="flex items-center">
+            <Database className="h-5 w-5 text-yellow-600 mr-2" />
+            <p className="text-yellow-800">
+              No student dataset available. 
+              <button 
+                onClick={() => window.location.href = '/dataset'}
+                className="text-yellow-900 underline ml-1 cursor-pointer"
+              >
+                Upload a dataset
+              </button> 
+              to enable student predictions and auto-fill functionality.
+            </p>
+          </div>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Prediction Form */}
         <div className="card">
@@ -117,28 +166,29 @@ const Predict = () => {
               <label className="block text-sm font-medium text-gray-700 mb-1">
                 Student ID *
               </label>
-              <div className="flex gap-2">
+              <div className="relative">
                 <input
                   type="text"
                   name="student_id"
                   required
-                  className="input-field flex-1"
+                  className="input-field w-full pr-20"
                   value={formData.student_id}
                   onChange={handleChange}
                   placeholder="e.g., STU0001"
                 />
-                <button
-                  type="button"
-                  onClick={handleSearchStudent}
-                  disabled={searching || !formData.student_id}
-                  className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:bg-gray-300 disabled:cursor-not-allowed flex items-center gap-2"
-                >
-                  <Search className="h-4 w-4" />
-                  {searching ? 'Loading...' : 'Auto-fill'}
-                </button>
+                {searching && (
+                  <div className="absolute right-3 top-1/2 transform -translate-y-1/2">
+                    <div className="animate-spin h-4 w-4 border-2 border-blue-600 border-t-transparent rounded-full"></div>
+                  </div>
+                )}
+                {autoFilled && (
+                  <div className="absolute right-3 top-1/2 transform -translate-y-1/2">
+                    <CheckCircle className="h-4 w-4 text-green-500" />
+                  </div>
+                )}
               </div>
               <p className="text-xs text-gray-500 mt-1">
-                Enter Student ID and click Auto-fill to load data from your uploaded dataset
+                Enter Student ID to auto-fill data from your uploaded dataset
               </p>
             </div>
 
@@ -155,6 +205,7 @@ const Predict = () => {
                   className="input-field"
                   value={formData.age}
                   onChange={handleChange}
+                  placeholder="Auto-fill or enter manually"
                 />
               </div>
               <div>
@@ -167,6 +218,7 @@ const Predict = () => {
                   value={formData.gender}
                   onChange={handleChange}
                 >
+                  <option value="">Select gender</option>
                   <option value="Male">Male</option>
                   <option value="Female">Female</option>
                   <option value="Other">Other</option>
@@ -188,6 +240,7 @@ const Predict = () => {
                   className="input-field flex-1"
                   value={formData.gpa}
                   onChange={handleChange}
+                  placeholder="Auto-fill or enter manually"
                 />
                 <input
                   type="range"
@@ -196,8 +249,9 @@ const Predict = () => {
                   max="10"
                   step="0.1"
                   className="w-24 h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer"
-                  value={formData.gpa}
+                  value={formData.gpa || 0}
                   onChange={handleChange}
+                  disabled={!formData.gpa}
                 />
               </div>
             </div>
@@ -216,6 +270,7 @@ const Predict = () => {
                   className="input-field flex-1"
                   value={formData.attendance}
                   onChange={handleChange}
+                  placeholder="Auto-fill or enter manually"
                 />
                 <input
                   type="range"
@@ -224,8 +279,9 @@ const Predict = () => {
                   max="100"
                   step="1"
                   className="w-24 h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer"
-                  value={formData.attendance}
+                  value={formData.attendance || 0}
                   onChange={handleChange}
+                  disabled={!formData.attendance}
                 />
               </div>
             </div>
@@ -244,6 +300,7 @@ const Predict = () => {
                   className="input-field flex-1"
                   value={formData.assignment_completion}
                   onChange={handleChange}
+                  placeholder="Auto-fill or enter manually"
                 />
                 <input
                   type="range"
@@ -252,8 +309,9 @@ const Predict = () => {
                   max="100"
                   step="1"
                   className="w-24 h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer"
-                  value={formData.assignment_completion}
+                  value={formData.assignment_completion || 0}
                   onChange={handleChange}
+                  disabled={!formData.assignment_completion}
                 />
               </div>
             </div>
@@ -272,6 +330,7 @@ const Predict = () => {
                   className="input-field flex-1"
                   value={formData.exam_performance}
                   onChange={handleChange}
+                  placeholder="Auto-fill or enter manually"
                 />
                 <input
                   type="range"
@@ -280,8 +339,9 @@ const Predict = () => {
                   max="100"
                   step="1"
                   className="w-24 h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer"
-                  value={formData.exam_performance}
+                  value={formData.exam_performance || 0}
                   onChange={handleChange}
+                  disabled={!formData.exam_performance}
                 />
               </div>
             </div>
@@ -301,6 +361,7 @@ const Predict = () => {
                     className="input-field flex-1"
                     value={formData.engagement_score}
                     onChange={handleChange}
+                    placeholder="Auto-fill or enter manually"
                   />
                   <input
                     type="range"
@@ -309,8 +370,9 @@ const Predict = () => {
                     max="5"
                     step="0.1"
                     className="w-24 h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer"
-                    value={formData.engagement_score}
+                    value={formData.engagement_score || 0}
                     onChange={handleChange}
+                    disabled={!formData.engagement_score}
                   />
                 </div>
               </div>
@@ -328,6 +390,7 @@ const Predict = () => {
                     className="input-field flex-1"
                     value={formData.participation_score}
                     onChange={handleChange}
+                    placeholder="Auto-fill or enter manually"
                   />
                   <input
                     type="range"
@@ -336,8 +399,9 @@ const Predict = () => {
                     max="5"
                     step="0.1"
                     className="w-24 h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer"
-                    value={formData.participation_score}
+                    value={formData.participation_score || 0}
                     onChange={handleChange}
+                    disabled={!formData.participation_score}
                   />
                 </div>
               </div>
@@ -358,6 +422,7 @@ const Predict = () => {
                     className="input-field flex-1"
                     value={formData.behavioral_score}
                     onChange={handleChange}
+                    placeholder="Auto-fill or enter manually"
                   />
                   <input
                     type="range"
@@ -366,8 +431,9 @@ const Predict = () => {
                     max="5"
                     step="0.1"
                     className="w-24 h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer"
-                    value={formData.behavioral_score}
+                    value={formData.behavioral_score || 0}
                     onChange={handleChange}
+                    disabled={!formData.behavioral_score}
                   />
                 </div>
               </div>
@@ -385,6 +451,7 @@ const Predict = () => {
                     className="input-field flex-1"
                     value={formData.course_satisfaction}
                     onChange={handleChange}
+                    placeholder="Auto-fill or enter manually"
                   />
                   <input
                     type="range"
@@ -393,8 +460,9 @@ const Predict = () => {
                     max="5"
                     step="0.1"
                     className="w-24 h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer"
-                    value={formData.course_satisfaction}
+                    value={formData.course_satisfaction || 0}
                     onChange={handleChange}
+                    disabled={!formData.course_satisfaction}
                   />
                 </div>
               </div>
@@ -414,6 +482,7 @@ const Predict = () => {
                   className="input-field flex-1"
                   value={formData.previous_academic_performance}
                   onChange={handleChange}
+                  placeholder="Auto-fill or enter manually"
                 />
                 <input
                   type="range"
@@ -422,8 +491,9 @@ const Predict = () => {
                   max="10"
                   step="0.1"
                   className="w-24 h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer"
-                  value={formData.previous_academic_performance}
+                  value={formData.previous_academic_performance || 0}
                   onChange={handleChange}
+                  disabled={!formData.previous_academic_performance}
                 />
               </div>
             </div>
@@ -441,6 +511,7 @@ const Predict = () => {
                     className="input-field flex-1"
                     value={formData.failed_subjects}
                     onChange={handleChange}
+                    placeholder="Auto-fill or enter manually"
                   />
                   <input
                     type="range"
@@ -449,8 +520,9 @@ const Predict = () => {
                     max="10"
                     step="1"
                     className="w-24 h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer"
-                    value={formData.failed_subjects}
+                    value={formData.failed_subjects || 0}
                     onChange={handleChange}
+                    disabled={!formData.failed_subjects}
                   />
                 </div>
               </div>
@@ -466,6 +538,7 @@ const Predict = () => {
                     className="input-field flex-1"
                     value={formData.assignments_missed}
                     onChange={handleChange}
+                    placeholder="Auto-fill or enter manually"
                   />
                   <input
                     type="range"
@@ -474,8 +547,9 @@ const Predict = () => {
                     max="20"
                     step="1"
                     className="w-24 h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer"
-                    value={formData.assignments_missed}
+                    value={formData.assignments_missed || 0}
                     onChange={handleChange}
+                    disabled={!formData.assignments_missed}
                   />
                 </div>
               </div>
@@ -495,6 +569,7 @@ const Predict = () => {
                   className="input-field flex-1"
                   value={formData.lms_activity}
                   onChange={handleChange}
+                  placeholder="Auto-fill or enter manually"
                 />
                 <input
                   type="range"
@@ -503,8 +578,9 @@ const Predict = () => {
                   max="5"
                   step="0.1"
                   className="w-24 h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer"
-                  value={formData.lms_activity}
+                  value={formData.lms_activity || 0}
                   onChange={handleChange}
+                  disabled={!formData.lms_activity}
                 />
               </div>
             </div>
@@ -517,7 +593,7 @@ const Predict = () => {
 
             <button
               type="submit"
-              disabled={loading}
+              disabled={loading || !hasDataset}
               className="btn-primary w-full"
             >
               {loading ? 'Analyzing...' : 'Predict Churn Risk'}

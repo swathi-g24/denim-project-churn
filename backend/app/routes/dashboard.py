@@ -21,9 +21,11 @@ async def get_dashboard_stats(db: Session = Depends(get_db)):
     low_risk = db.query(Student).filter(Student.risk_level == "Low Risk").count()
     medium_risk = db.query(Student).filter(Student.risk_level == "Medium Risk").count()
     high_risk = db.query(Student).filter(Student.risk_level == "High Risk").count()
+    not_predicted = db.query(Student).filter(Student.risk_level == "Not Predicted").count()
     
-    # Predicted dropout percentage (high risk students)
-    predicted_dropout = (high_risk / total_students * 100) if total_students > 0 else 0
+    # Predicted dropout percentage (high risk students among predicted ones)
+    predicted_students = total_students - not_predicted
+    predicted_dropout = (high_risk / predicted_students * 100) if predicted_students > 0 else 0
     
     # Average attendance and GPA
     avg_attendance = db.query(func.avg(Student.attendance)).scalar() or 0
@@ -66,16 +68,39 @@ async def get_risk_distribution(db: Session = Depends(get_db)):
         func.count(Student.id).label('count')
     ).group_by(Student.risk_level).all()
     
+    if not distribution:
+        return {
+            "labels": ["No Data"],
+            "data": [0]
+        }
+    
+    # Filter out "Not Predicted" from the distribution
+    filtered_distribution = [(item[0], item[1]) for item in distribution if item[0] != "Not Predicted"]
+    
+    if not filtered_distribution:
+        return {
+            "labels": ["No Predictions"],
+            "data": [0]
+        }
+    
     return {
-        "labels": [item[0] or "Unknown" for item in distribution],
-        "data": [item[1] for item in distribution]
+        "labels": [item[0] or "Unknown" for item in filtered_distribution],
+        "data": [item[1] for item in filtered_distribution]
     }
 
 
 @router.get("/attendance-vs-churn")
 async def get_attendance_vs_churn(db: Session = Depends(get_db)):
     """Get attendance vs churn data for charts."""
-    students = db.query(Student.attendance, Student.churn_probability).all()
+    students = db.query(Student.attendance, Student.churn_probability).filter(
+        Student.risk_level != "Not Predicted"
+    ).all()
+    
+    if not students:
+        return {
+            "attendance": [],
+            "churn_probability": []
+        }
     
     return {
         "attendance": [s[0] for s in students],
@@ -86,7 +111,15 @@ async def get_attendance_vs_churn(db: Session = Depends(get_db)):
 @router.get("/gpa-vs-churn")
 async def get_gpa_vs_churn(db: Session = Depends(get_db)):
     """Get GPA vs churn data for charts."""
-    students = db.query(Student.gpa, Student.churn_probability).all()
+    students = db.query(Student.gpa, Student.churn_probability).filter(
+        Student.risk_level != "Not Predicted"
+    ).all()
+    
+    if not students:
+        return {
+            "gpa": [],
+            "churn_probability": []
+        }
     
     return {
         "gpa": [s[0] for s in students],
@@ -97,7 +130,15 @@ async def get_gpa_vs_churn(db: Session = Depends(get_db)):
 @router.get("/engagement-vs-churn")
 async def get_engagement_vs_churn(db: Session = Depends(get_db)):
     """Get engagement vs churn data for charts."""
-    students = db.query(Student.engagement_score, Student.churn_probability).all()
+    students = db.query(Student.engagement_score, Student.churn_probability).filter(
+        Student.risk_level != "Not Predicted"
+    ).all()
+    
+    if not students:
+        return {
+            "engagement": [],
+            "churn_probability": []
+        }
     
     return {
         "engagement": [s[0] for s in students],

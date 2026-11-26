@@ -9,6 +9,16 @@ const api = axios.create({
   },
 });
 
+// Request interceptor to handle FormData
+api.interceptors.request.use((config) => {
+  if (config.data instanceof FormData) {
+    config.headers['Content-Type'] = 'multipart/form-data';
+  }
+  return config;
+}, (error) => {
+  return Promise.reject(error);
+});
+
 // Dashboard APIs
 export const getDashboardStats = async () => {
   const response = await api.get('/dashboard/stats');
@@ -70,14 +80,10 @@ export const trainModel = async () => {
 
 export const uploadDataset = async (files) => {
   const formData = new FormData();
-  files.forEach(file => {
+  files.forEach((file) => {
     formData.append('files', file);
   });
-  const response = await api.post('/train/upload-dataset', formData, {
-    headers: {
-      'Content-Type': 'multipart/form-data',
-    },
-  });
+  const response = await api.post('/train/upload-dataset', formData);
   return response.data;
 };
 

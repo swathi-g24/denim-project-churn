@@ -34,7 +34,8 @@ const COLORS = {
   'Low Risk': '#10b981',
   'Medium Risk': '#f59e0b',
   'High Risk': '#ef4444',
-  'Unknown': '#6b7280'
+  'Unknown': '#6b7280',
+  'No Predictions': '#9ca3af'
 };
 
 const Dashboard = () => {
@@ -52,11 +53,11 @@ const Dashboard = () => {
   const loadDashboardData = async () => {
     try {
       const [statsData, riskData, attendance, gpa, engagement] = await Promise.all([
-        getDashboardStats(),
-        getRiskDistribution(),
-        getAttendanceVsChurn(),
-        getGpaVsChurn(),
-        getEngagementVsChurn()
+        getDashboardStats().catch(() => ({ total_students: 0, low_risk_students: 0, medium_risk_students: 0, high_risk_students: 0, predicted_dropout_percentage: 0, average_attendance: 0, average_gpa: 0, recent_high_risk_students: [] })),
+        getRiskDistribution().catch(() => ({ labels: [], data: [] })),
+        getAttendanceVsChurn().catch(() => ({ attendance: [], churn_probability: [] })),
+        getGpaVsChurn().catch(() => ({ gpa: [], churn_probability: [] })),
+        getEngagementVsChurn().catch(() => ({ engagement: [], churn_probability: [] }))
       ]);
 
       setStats(statsData);
@@ -66,6 +67,12 @@ const Dashboard = () => {
       setEngagementData(engagement);
     } catch (error) {
       console.error('Error loading dashboard data:', error);
+      // Set default empty values on error
+      setStats({ total_students: 0, low_risk_students: 0, medium_risk_students: 0, high_risk_students: 0, predicted_dropout_percentage: 0, average_attendance: 0, average_gpa: 0, recent_high_risk_students: [] });
+      setRiskDistribution({ labels: [], data: [] });
+      setAttendanceData({ attendance: [], churn_probability: [] });
+      setGpaData({ gpa: [], churn_probability: [] });
+      setEngagementData({ engagement: [], churn_probability: [] });
     } finally {
       setLoading(false);
     }
@@ -125,7 +132,7 @@ const Dashboard = () => {
         <p className="text-gray-600 mt-1">Overview of student churn prediction metrics</p>
       </div>
 
-      {/* Stat Cards */}
+      {/* Stat Cards - Always show with 0 values when no data */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
         {statCards.map((stat) => {
           const Icon = stat.icon;
@@ -145,12 +152,50 @@ const Dashboard = () => {
         })}
       </div>
 
+      {/* Alert when no students exist */}
+      {stats && stats.total_students === 0 && (
+        <div className="bg-gray-50 border border-gray-200 rounded-lg p-4">
+          <div className="flex items-center">
+            <AlertTriangle className="h-5 w-5 text-gray-600 mr-2" />
+            <p className="text-gray-800">
+              No student data available. 
+              <button 
+                onClick={() => window.location.href = '/dataset'}
+                className="text-gray-900 underline ml-1 cursor-pointer"
+              >
+                Upload a dataset
+              </button> 
+              to start analyzing churn risk predictions.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Alert if no predictions have been made */}
+      {stats && stats.total_students > 0 && stats.low_risk_students === 0 && stats.medium_risk_students === 0 && stats.high_risk_students === 0 && (
+        <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4">
+          <div className="flex items-center">
+            <AlertTriangle className="h-5 w-5 text-yellow-600 mr-2" />
+            <p className="text-yellow-800">
+              Students have been uploaded but no predictions have been made yet. 
+              <button 
+                onClick={() => window.location.href = '/dataset'}
+                className="text-yellow-900 underline ml-1 cursor-pointer"
+              >
+                Train a model and run batch prediction
+              </button> 
+              to see churn risk analysis.
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* Charts */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Risk Distribution */}
         <div className="card">
           <h3 className="text-lg font-semibold text-gray-900 mb-4">Risk Level Distribution</h3>
-          {riskDistribution && (
+          {riskDistribution && riskDistribution.labels.length > 0 && riskDistribution.data.some(d => d > 0) ? (
             <ResponsiveContainer width="100%" height={300}>
               <PieChart>
                 <Pie
@@ -173,13 +218,17 @@ const Dashboard = () => {
                 <Tooltip />
               </PieChart>
             </ResponsiveContainer>
+          ) : (
+            <div className="flex items-center justify-center h-64 text-gray-500">
+              No data available
+            </div>
           )}
         </div>
 
         {/* Attendance vs Churn */}
         <div className="card">
           <h3 className="text-lg font-semibold text-gray-900 mb-4">Attendance vs Churn Probability</h3>
-          {attendanceData && (
+          {attendanceData && attendanceData.attendance.length > 0 && attendanceData.churn_probability.some(p => p > 0) ? (
             <ResponsiveContainer width="100%" height={300}>
               <ScatterChart>
                 <CartesianGrid />
@@ -192,13 +241,17 @@ const Dashboard = () => {
                 }))} fill="#3b82f6" />
               </ScatterChart>
             </ResponsiveContainer>
+          ) : (
+            <div className="flex items-center justify-center h-64 text-gray-500">
+              No data available
+            </div>
           )}
         </div>
 
         {/* GPA vs Churn */}
         <div className="card">
           <h3 className="text-lg font-semibold text-gray-900 mb-4">GPA vs Churn Probability</h3>
-          {gpaData && (
+          {gpaData && gpaData.gpa.length > 0 && gpaData.churn_probability.some(p => p > 0) ? (
             <ResponsiveContainer width="100%" height={300}>
               <ScatterChart>
                 <CartesianGrid />
@@ -211,13 +264,17 @@ const Dashboard = () => {
                 }))} fill="#10b981" />
               </ScatterChart>
             </ResponsiveContainer>
+          ) : (
+            <div className="flex items-center justify-center h-64 text-gray-500">
+              No data available
+            </div>
           )}
         </div>
 
         {/* Engagement vs Churn */}
         <div className="card">
           <h3 className="text-lg font-semibold text-gray-900 mb-4">Engagement vs Churn Probability</h3>
-          {engagementData && (
+          {engagementData && engagementData.engagement.length > 0 && engagementData.churn_probability.some(p => p > 0) ? (
             <ResponsiveContainer width="100%" height={300}>
               <BarChart data={engagementData.engagement.map((eng, i) => ({
                 engagement: eng,
@@ -230,6 +287,10 @@ const Dashboard = () => {
                 <Bar dataKey="churn_probability" fill="#8b5cf6" />
               </BarChart>
             </ResponsiveContainer>
+          ) : (
+            <div className="flex items-center justify-center h-64 text-gray-500">
+              No data available
+            </div>
           )}
         </div>
       </div>
