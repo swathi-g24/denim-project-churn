@@ -6,7 +6,7 @@ import os
 from typing import Dict, List
 
 from ..database import get_db
-from ..models import Dataset, ModelPerformance, Student
+from ..models import Dataset, ModelPerformance, Prediction, Student
 from ..schemas import DatasetStats
 from ..ml import ModelTrainer, DataProcessor
 
@@ -26,6 +26,28 @@ def convert_numpy_types(obj):
     return obj
 
 router = APIRouter(prefix="/train", tags=["training"])
+
+
+@router.get("/data-status")
+async def get_data_status(db: Session = Depends(get_db)):
+    """Return whether student data is currently loaded."""
+    record_count = db.query(Student).count()
+    latest_dataset = db.query(Dataset).order_by(Dataset.uploaded_at.desc()).first()
+    return {
+        "has_data": record_count > 0,
+        "record_count": record_count,
+        "dataset_filename": latest_dataset.filename if latest_dataset else None
+    }
+
+
+@router.post("/clear-data")
+async def clear_data(db: Session = Depends(get_db)):
+    """Delete all students, predictions and dataset records."""
+    db.query(Prediction).delete()
+    db.query(Student).delete()
+    db.query(Dataset).delete()
+    db.commit()
+    return {"status": "success", "message": "All data cleared"}
 
 
 @router.post("/")

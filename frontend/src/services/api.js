@@ -87,6 +87,16 @@ export const uploadDataset = async (files) => {
   return response.data;
 };
 
+export const getDataStatus = async () => {
+  const response = await api.get('/train/data-status');
+  return response.data;
+};
+
+export const clearData = async () => {
+  const response = await api.post('/train/clear-data');
+  return response.data;
+};
+
 export const batchPredict = async () => {
   const response = await api.post('/train/batch-predict');
   return response.data;

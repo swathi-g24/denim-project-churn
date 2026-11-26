@@ -1,18 +1,19 @@
 from sqlalchemy import create_engine
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
 import os
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DB_PATH = os.path.join(BASE_DIR, "data", "student_churn.db")
 
-os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
-
-SQLALCHEMY_DATABASE_URL = f"sqlite:///{DB_PATH}"
+# In-memory database: all data (students, predictions, history) is cleared
+# every time the backend restarts, so the dashboard always starts empty.
+SQLALCHEMY_DATABASE_URL = "sqlite:///:memory:"
 
 engine = create_engine(
     SQLALCHEMY_DATABASE_URL,
-    connect_args={"check_same_thread": False}
+    connect_args={"check_same_thread": False},
+    poolclass=StaticPool,
 )
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)

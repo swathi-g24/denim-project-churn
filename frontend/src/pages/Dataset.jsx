@@ -1,9 +1,11 @@
 import React, { useState, useEffect } from 'react';
-import { Upload, Database, FileText, AlertCircle, Play } from 'lucide-react';
-import { uploadDataset, trainModel, batchPredict } from '../services/api';
+import { Upload, Database, FileText, AlertCircle, Play, Trash2, CheckCircle } from 'lucide-react';
+import { uploadDataset, trainModel, batchPredict, getDataStatus, clearData } from '../services/api';
 
 const Dataset = () => {
   const [files, setFiles] = useState([]);
+  const [dataStatus, setDataStatus] = useState(null);
+  const [deleting, setDeleting] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [training, setTraining] = useState(false);
   const [batchPredicting, setBatchPredicting] = useState(false);
@@ -11,6 +13,35 @@ const Dataset = () => {
   const [trainResult, setTrainResult] = useState(null);
   const [batchResult, setBatchResult] = useState(null);
   const [error, setError] = useState('');
+
+  const loadDataStatus = async () => {
+    try {
+      const status = await getDataStatus();
+      setDataStatus(status);
+    } catch (err) {
+      console.error('Failed to load data status:', err);
+    }
+  };
+
+  useEffect(() => {
+    loadDataStatus();
+  }, []);
+
+  const handleDeleteData = async () => {
+    setDeleting(true);
+    setError('');
+    setUploadResult(null);
+    setTrainResult(null);
+    setBatchResult(null);
+    try {
+      await clearData();
+      setDataStatus({ has_data: false, record_count: 0, dataset_filename: null });
+    } catch (err) {
+      setError(err.response?.data?.detail || 'Failed to delete data');
+    } finally {
+      setDeleting(false);
+    }
+  };
 
   const handleFileChange = (e) => {
     const selectedFiles = Array.from(e.target.files);
@@ -51,6 +82,7 @@ const Dataset = () => {
     try {
       const result = await uploadDataset(files);
       setUploadResult(result);
+      loadDataStatus();
       // Clear files after successful upload
       setFiles([]);
       // Reset file input
@@ -60,7 +92,13 @@ const Dataset = () => {
       }
     } catch (err) {
       console.error('Upload error:', err);
-      setError(err.response?.data?.detail || err.message || 'Upload failed');
+      const detail = err.response?.data?.detail;
+      setError(
+        detail ||
+        (err.code === 'ERR_NETWORK' || !err.response
+          ? 'Cannot reach the backend server. Make sure it is running on http://localhost:8000 (cd backend && uvicorn app.main:app --port 8000)'
+          : err.message || 'Upload failed')
+      );
       // Don't clear files on error so user can retry
     } finally {
       setUploading(false);
@@ -103,6 +141,33 @@ const Dataset = () => {
         <h1 className="text-3xl font-bold text-gray-900">Dataset Management</h1>
         <p className="text-gray-600 mt-1">Upload datasets and train ML models</p>
       </div>
+
+      {/* Uploaded Data Status */}
+      {dataStatus?.has_data && (
+        <div className="card border border-green-200 bg-green-50">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center">
+              <CheckCircle className="h-5 w-5 text-green-600 mr-2" />
+              <div>
+                <p className="font-medium text-green-900">
+                  Data uploaded: {dataStatus.record_count} student records
+                </p>
+                {dataStatus.dataset_filename && (
+                  <p className="text-sm text-green-700">{dataStatus.dataset_filename}</p>
+                )}
+              </div>
+            </div>
+            <button
+              onClick={handleDeleteData}
+              disabled={deleting}
+              className="flex items-center px-3 py-1.5 text-sm font-medium text-red-700 bg-red-100 hover:bg-red-200 rounded-lg transition-colors disabled:opacity-50"
+            >
+              <Trash2 className="h-4 w-4 mr-1" />
+              {deleting ? 'Deleting...' : 'Delete Data'}
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Upload Section */}
       <div className="card">
